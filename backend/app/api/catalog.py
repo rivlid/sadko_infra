@@ -90,6 +90,12 @@ class UserCreate(BaseModel):
     scope_id: UUID | None = None
 
 
+class AssetScopeUpdate(BaseModel):
+    segment_id: UUID
+    is_production: bool | None = None
+    criticality: Literal["low", "medium", "high", "critical"] | None = None
+
+
 def require_admin(user: UserSummary) -> None:
     if "admin" not in user.roles:
         raise HTTPException(status_code=403, detail="administrator role required")
@@ -243,6 +249,33 @@ async def create_asset(data: AssetCreate, user: CurrentUser, session: SessionDep
         session.add(NetworkInterface(asset_id=row.id, segment_id=segment.id, ip_address=data.primary_ip))
     await session.commit()
     return {"id": str(row.id), "name": row.name}
+
+
+@router.patch("/assets/{asset_id}/scope")
+async def assign_asset_scope(
+    asset_id: UUID, data: AssetScopeUpdate, user: CurrentUser, session: SessionDep
+) -> dict[str, str]:
+    require_admin(user)
+    asset = await session.get(InfrastructureAsset, asset_id)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="asset not found")
+    segment = await session.get(NetworkSegment, data.segment_id)
+    if segment is None:
+        raise HTTPException(status_code=404, detail="network segment not found")
+
+    asset.site_id = segment.site_id or asset.site_id
+    if data.is_production is not None:
+        asset.is_production = data.is_production
+    if data.criticality is not None:
+        asset.criticality = data.criticality
+    interfaces = (await session.scalars(
+        select(NetworkInterface).where(NetworkInterface.asset_id == asset.id)
+    )).all()
+    matching = next((interface for interface in interfaces if interface.segment_id == segment.id), None)
+    if matching is None:
+        session.add(NetworkInterface(asset_id=asset.id, segment_id=segment.id, ip_address=asset.primary_ip))
+    await session.commit()
+    return {"id": str(asset.id), "name": asset.name, "segment": segment.cidr}
 
 
 @router.get("/users")

@@ -72,6 +72,8 @@ async function loadPageData() {
       ]);
       renderAssets();
       fillSelect("asset-form", "segment_id", state.segments, "Не назначен", (row) => `${row.name} · ${row.cidr}`);
+      fillSelect("asset-scope-form", "asset_id", state.assets, "Выберите объект", (row) => `${row.name}${row.primary_ip ? ` · ${row.primary_ip}` : ""}`);
+      fillSelect("asset-scope-form", "segment_id", state.segments, "Выберите сегмент", (row) => `${row.name} · ${row.cidr}`);
     } else if (page === "networks") {
       [state.segments, state.sites] = await Promise.all([
         api("/api/catalog/segments"), api("/api/catalog/sites"),
@@ -91,6 +93,13 @@ async function loadPageData() {
       ]);
       renderUsers();
       syncUserScopeOptions();
+    } else if (page === "integrations") {
+      if (!state.user.roles.includes("admin")) {
+        setMessage("Для этой страницы нужна роль администратора.");
+        return;
+      }
+      const integration = await api("/api/integrations/proxmox");
+      renderProxmox(integration);
     }
     setMessage("");
   } catch (error) {
@@ -148,6 +157,15 @@ function renderUsers() {
   byId("user-rows").innerHTML = state.users.length
     ? state.users.map((user) => `<tr><td>${escapeHtml(user.display_name)}</td><td>${escapeHtml(user.username)}</td><td>${escapeHtml(user.role_name)}</td><td>${escapeHtml(user.scope)}</td><td>${user.is_active ? "Активен" : "Отключён"}</td></tr>`).join("")
     : '<tr><td colspan="5" class="empty">Пока нет пользователей.</td></tr>';
+}
+
+function renderProxmox(integration) {
+  byId("pve-url").textContent = integration.url || "Адрес не задан";
+  byId("pve-tls").textContent = integration.verify_tls ? "Включена" : "Отключена";
+  byId("pve-state").textContent = integration.configured ? "Настроен" : "Не настроен";
+  byId("pve-state").classList.toggle("state-ready", integration.configured);
+  byId("pve-state").classList.toggle("state-missing", !integration.configured);
+  byId("pve-sync").disabled = !integration.configured;
 }
 
 function syncUserScopeOptions() {
@@ -225,6 +243,30 @@ byId("asset-form")?.addEventListener("submit", (event) => {
     is_production: event.currentTarget.elements.is_production.checked,
   }));
 });
+byId("asset-scope-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector("button[type=submit]");
+  const data = Object.fromEntries(new FormData(form).entries());
+  button.disabled = true;
+  try {
+    await api(`/api/catalog/assets/${encodeURIComponent(data.asset_id)}/scope`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        segment_id: data.segment_id,
+        is_production: form.elements.is_production.checked,
+        criticality: data.criticality,
+      }),
+    });
+    form.reset();
+    await loadPageData();
+    setMessage("Сегмент и параметры объекта сохранены.");
+  } catch (error) {
+    setMessage(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
 byId("user-form")?.addEventListener("submit", (event) => {
   event.preventDefault();
   submitJson(event.currentTarget, "/api/catalog/users", (data) => ({
@@ -234,5 +276,19 @@ byId("user-form")?.addEventListener("submit", (event) => {
 });
 byId("user-form")?.elements.role_code.addEventListener("change", syncUserScopeOptions);
 byId("user-form")?.elements.scope_type.addEventListener("change", syncUserScopeOptions);
+byId("pve-sync")?.addEventListener("click", async () => {
+  const button = byId("pve-sync");
+  const output = byId("pve-result");
+  button.disabled = true;
+  output.textContent = "Синхронизация…";
+  try {
+    const result = await api("/api/integrations/proxmox/sync", { method: "POST" });
+    output.textContent = `Готово: узлов ${result.nodes}, ВМ/контейнеров ${result.guests}; добавлено ${result.created}, обновлено ${result.updated}.`;
+  } catch (error) {
+    output.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
 
 api("/api/auth/me").then(showApp).catch(() => showLogin());

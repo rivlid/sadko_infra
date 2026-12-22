@@ -30,6 +30,12 @@ The catalog and admin actions require a local account. Only the pilot subnet sho
 
 After signing in as an administrator, create the pilot network segment first, then add infrastructure objects and user accounts. Non-admin accounts must be assigned either a site or a network-segment scope; administrators have global scope. The first UI version provides account creation and scope assignment, but does not yet support editing or disabling an existing account.
 
+## Proxmox read-only inventory
+
+Set `PVE_URL`, `PVE_TOKEN_ID`, and `PVE_TOKEN_SECRET` in `.env`. Use a dedicated API identity/token with only read permissions (for example the built-in `PVEAuditor` role), and replace any token that was previously shared in chat. The Proxmox admin guide describes API token privilege separation and read-only `PVEAuditor` assignment for monitoring tokens.
+
+Sign in as an administrator, open `/integrations.html`, and click **Синхронизировать инвентарь**. The integration reads cluster resources for nodes and guests and upserts them into the catalog using stable Proxmox identifiers. It does not start, stop, reboot, or otherwise change Proxmox resources. Guest network membership is not inferred by this inventory call; assign the appropriate segment to imported guests on `/catalog.html` so segment-scoped users can see them.
+
 ## Project notes
 
 - `spec.md` — requirements and initial network inventory notes.

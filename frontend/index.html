@@ -4,14 +4,15 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Садко · Обзор инфраструктуры</title>
+    <link rel="icon" type="image/png" href="/assets/sadko-icon.png" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body data-page="overview">
     <main class="shell">
       <header class="topbar">
-        <a class="brand" href="/" aria-label="Садко Инфраструктура"><span class="brand-mark">САДКО</span><span><small>ИТ-инфраструктура</small></span></a>
+        <a class="brand" href="/" aria-label="Садко Инфраструктура"><img class="brand-logo" src="/assets/sadko-logo.png" alt="САДКО" /></a>
         <nav class="main-nav" aria-label="Главная навигация">
-          <a href="/">Обзор</a><a href="/catalog.html">Объекты</a><a href="/networks.html">Сети</a><a href="/sites.html">Площадки</a><a class="admin-nav hidden" href="/users.html">Пользователи</a>
+          <a href="/">Обзор</a><a href="/catalog.html">Объекты</a><a href="/networks.html">Сети</a><a href="/sites.html">Площадки</a><a class="admin-nav hidden" href="/integrations.html">Интеграции</a><a class="admin-nav hidden" href="/users.html">Пользователи</a>
         </nav>
         <div id="user-bar" class="user-bar hidden"><span id="user-name"></span><button id="logout" class="button button-quiet">Выйти</button></div>
       </header>
@@ -22,7 +23,7 @@
       <section id="page-content" class="hidden">
         <div class="page-heading"><div><p class="eyebrow">ОБЗОР</p><h1>Инфраструктура компании</h1><p class="muted">Сводка объектов и сетевых сегментов, доступных вашей учётной записи.</p></div><button id="refresh" class="button button-secondary">Обновить</button></div>
         <div class="stats-row"><article class="stat-card"><span>Объекты</span><strong id="asset-count">—</strong></article><article class="stat-card"><span>Сегменты сети</span><strong id="segment-count">—</strong></article><article class="stat-card"><span>На связи</span><strong id="online-count">—</strong></article><article class="stat-card"><span>Нет данных</span><strong id="unknown-count">—</strong></article></div>
-        <div class="overview-grid"><a class="overview-card" href="/catalog.html"><span class="overview-icon">01</span><div><h2>Объекты инфраструктуры</h2><p>Серверы, ВМ, устройства и службы</p></div><span class="overview-arrow">→</span></a><a class="overview-card" href="/networks.html"><span class="overview-icon">02</span><div><h2>Сетевые сегменты</h2><p>CIDR, VLAN и область доступа</p></div><span class="overview-arrow">→</span></a><a class="overview-card" href="/sites.html"><span class="overview-icon">03</span><div><h2>Площадки</h2><p>Филиалы и места размещения</p></div><span class="overview-arrow">→</span></a><a class="overview-card admin-only hidden" href="/users.html"><span class="overview-icon">04</span><div><h2>Пользователи и доступ</h2><p>Роли и области видимости</p></div><span class="overview-arrow">→</span></a></div>
+        <div class="overview-grid"><a class="overview-card" href="/catalog.html"><span class="overview-icon">01</span><div><h2>Объекты инфраструктуры</h2><p>Серверы, ВМ, устройства и службы</p></div><span class="overview-arrow">→</span></a><a class="overview-card" href="/networks.html"><span class="overview-icon">02</span><div><h2>Сетевые сегменты</h2><p>CIDR, VLAN и область доступа</p></div><span class="overview-arrow">→</span></a><a class="overview-card" href="/sites.html"><span class="overview-icon">03</span><div><h2>Площадки</h2><p>Филиалы и места размещения</p></div><span class="overview-arrow">→</span></a><a class="overview-card admin-only hidden" href="/integrations.html"><span class="overview-icon">04</span><div><h2>Интеграции</h2><p>Синхронизация Proxmox и источники данных</p></div><span class="overview-arrow">→</span></a><a class="overview-card admin-only hidden" href="/users.html"><span class="overview-icon">05</span><div><h2>Пользователи и доступ</h2><p>Роли и области видимости</p></div><span class="overview-arrow">→</span></a></div>
         <p id="page-message" class="catalog-message"></p>
       </section>
       <footer><span>Sadko Infrastructure</span><span id="connection-status">Проверяем соединение…</span></footer>

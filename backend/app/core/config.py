@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     pve_token_id: str | None = None
     pve_token_secret: SecretStr | None = None
     pve_verify_tls: bool = True
+    pve_timeout_seconds: int = Field(default=20, gt=0, le=120)
 
     matrix_homeserver: str | None = None
     matrix_access_token: SecretStr | None = None

@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.app.api.auth import router as auth_router
 from backend.app.api.catalog import router as catalog_router
+from backend.app.api.integrations import router as integrations_router
 from backend.app.core.database import engine
 
 
@@ -23,6 +24,7 @@ app = FastAPI(
 )
 app.include_router(auth_router)
 app.include_router(catalog_router)
+app.include_router(integrations_router)
 
 
 @app.get("/health/live", tags=["health"])
