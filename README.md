@@ -28,6 +28,8 @@ The API is bound to localhost by default. PostgreSQL is not published to the hos
 
 The catalog and admin actions require a local account. Only the pilot subnet should be allowed while using HTTP; use HTTPS before broadening access.
 
+After signing in as an administrator, create the pilot network segment first, then add infrastructure objects and user accounts. Non-admin accounts must be assigned either a site or a network-segment scope; administrators have global scope. The first UI version provides account creation and scope assignment, but does not yet support editing or disabling an existing account.
+
 ## Project notes
 
 - `spec.md` — requirements and initial network inventory notes.

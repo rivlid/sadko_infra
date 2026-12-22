@@ -81,6 +81,21 @@
             <label class="check-label"><input name="is_production" type="checkbox" /> Продуктивный объект</label>
             <button class="button button-primary" type="submit">Создать объект</button>
           </form>
+          <form id="user-form" class="panel compact-form">
+            <div class="panel-heading"><p class="eyebrow">ДОСТУП</p><h2>Добавить пользователя</h2></div>
+            <label>Логин<input name="username" required maxlength="120" pattern="[A-Za-z0-9._-]+" autocomplete="off" /></label>
+            <label>Отображаемое имя<input name="display_name" required maxlength="180" /></label>
+            <label>Временный пароль<input name="password" type="password" required minlength="14" autocomplete="new-password" /></label>
+            <label>Роль<select name="role_code"><option value="viewer">Только просмотр</option><option value="line1">Первая линия</option><option value="line2">Вторая линия</option><option value="admin">Администратор</option></select></label>
+            <label>Область доступа<select name="scope_type"><option value="segment">Сетевой сегмент</option><option value="site">Площадка</option><option value="global">Вся инфраструктура</option></select></label>
+            <label id="user-scope-target-label">Доступная область<select name="scope_id"><option value="">Выберите сегмент</option></select></label>
+            <button class="button button-secondary" type="submit">Создать пользователя</button>
+          </form>
+        </section>
+
+        <section id="users-panel" class="panel users-panel hidden">
+          <div class="panel-heading"><p class="eyebrow">УЧЁТНЫЕ ЗАПИСИ</p><h2>Пользователи</h2></div>
+          <div class="table-wrap"><table><thead><tr><th>Пользователь</th><th>Логин</th><th>Роль</th><th>Область</th><th>Статус</th></tr></thead><tbody id="user-rows"></tbody></table></div>
         </section>
 
         <section class="panel table-panel">

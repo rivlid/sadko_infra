@@ -1,5 +1,5 @@
 const byId = (id) => document.getElementById(id);
-const state = { user: null, assets: [], segments: [], sites: [] };
+const state = { user: null, assets: [], segments: [], sites: [], users: [] };
 
 const labels = {
   server: "Сервер", vm: "Виртуальная машина", network_device: "Сетевое устройство",
@@ -53,12 +53,14 @@ function showCatalog(user) {
 async function refreshCatalog() {
   byId("catalog-message").textContent = "Загружаю каталог…";
   try {
-    const [assets, segments, sites] = await Promise.all([
+    const [assets, segments, sites, users] = await Promise.all([
       api("/api/catalog/assets"), api("/api/catalog/segments"), api("/api/catalog/sites"),
+      state.user?.roles.includes("admin") ? api("/api/catalog/users") : Promise.resolve([]),
     ]);
     state.assets = assets;
     state.segments = segments;
     state.sites = sites;
+    state.users = users;
     renderCatalog();
     byId("catalog-message").textContent = "";
   } catch (error) {
@@ -80,6 +82,8 @@ function renderCatalog() {
 
   fillSelect("segment-form", "site_id", state.sites, "Без площадки", (row) => row.name);
   fillSelect("asset-form", "segment_id", state.segments, "Не назначен", (row) => `${row.name} · ${row.cidr}`);
+  syncUserScopeOptions();
+  renderUsers();
 }
 
 function fillSelect(formId, fieldName, rows, emptyLabel, format) {
@@ -89,6 +93,31 @@ function fillSelect(formId, fieldName, rows, emptyLabel, format) {
   select.innerHTML = `<option value="">${escapeHtml(emptyLabel)}</option>` + rows.map((row) =>
     `<option value="${escapeHtml(row.id)}">${escapeHtml(format(row))}</option>`).join("");
   if (rows.some((row) => row.id === previous)) select.value = previous;
+}
+
+function syncUserScopeOptions() {
+  const form = byId("user-form");
+  if (!form) return;
+  const role = form.elements.role_code.value;
+  const scopeType = form.elements.scope_type;
+  if (role === "admin") scopeType.value = "global";
+  else if (scopeType.value === "global") scopeType.value = "segment";
+  const isGlobal = role === "admin";
+  const targetLabel = byId("user-scope-target-label");
+  targetLabel.classList.toggle("hidden", isGlobal);
+  scopeType.disabled = isGlobal;
+  const siteScope = scopeType.value === "site";
+  fillSelect("user-form", "scope_id", siteScope ? state.sites : state.segments,
+    siteScope ? "Выберите площадку" : "Выберите сегмент",
+    siteScope ? (row) => row.name : (row) => `${row.name} · ${row.cidr}`);
+}
+
+function renderUsers() {
+  if (!state.user?.roles.includes("admin")) return;
+  byId("users-panel").classList.remove("hidden");
+  byId("user-rows").innerHTML = state.users.length
+    ? state.users.map((user) => `<tr><td>${escapeHtml(user.display_name)}</td><td>${escapeHtml(user.username)}</td><td>${escapeHtml(user.role_name)}</td><td>${escapeHtml(user.scope)}</td><td>${user.is_active ? "Активен" : "Отключён"}</td></tr>`).join("")
+    : '<tr><td colspan="5" class="empty">Пока нет пользователей.</td></tr>';
 }
 
 function renderAssets() {
@@ -161,5 +190,15 @@ byId("asset-form").addEventListener("submit", (event) => {
     is_production: event.currentTarget.elements.is_production.checked,
   }));
 });
+byId("user-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  submitJson(form, "/api/catalog/users", (data) => ({
+    ...data,
+    scope_id: data.scope_type === "global" ? null : (data.scope_id || null),
+  }));
+});
+byId("user-form").elements.role_code.addEventListener("change", syncUserScopeOptions);
+byId("user-form").elements.scope_type.addEventListener("change", syncUserScopeOptions);
 
 api("/api/auth/me").then(showCatalog).catch(() => showLogin());

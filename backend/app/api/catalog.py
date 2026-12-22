@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import exists, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from backend.app.api.auth import CurrentUser, UserSummary
 from backend.app.core.database import get_session
@@ -13,8 +14,13 @@ from backend.app.db.models import (
     InfrastructureAsset,
     NetworkInterface,
     NetworkSegment,
+    Role,
+    ScopeGrant,
     Site,
+    User,
+    UserRole,
 )
+from backend.app.security import hash_password
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -73,6 +79,15 @@ class AssetCreate(BaseModel):
             except ValueError as exc:
                 raise ValueError("primary_ip must be an IPv4 or IPv6 address") from exc
         return value
+
+
+class UserCreate(BaseModel):
+    username: str = Field(min_length=1, max_length=120, pattern=r"^[a-zA-Z0-9._-]+$")
+    display_name: str = Field(min_length=1, max_length=180)
+    password: str = Field(min_length=14, max_length=1024)
+    role_code: Literal["viewer", "line1", "line2", "admin"]
+    scope_type: Literal["global", "site", "segment"] = "global"
+    scope_id: UUID | None = None
 
 
 def require_admin(user: UserSummary) -> None:
@@ -228,3 +243,75 @@ async def create_asset(data: AssetCreate, user: CurrentUser, session: SessionDep
         session.add(NetworkInterface(asset_id=row.id, segment_id=segment.id, ip_address=data.primary_ip))
     await session.commit()
     return {"id": str(row.id), "name": row.name}
+
+
+@router.get("/users")
+async def list_users(user: CurrentUser, session: SessionDep) -> list[dict[str, object]]:
+    require_admin(user)
+    rows = (await session.execute(
+        select(User, Role)
+        .join(UserRole, UserRole.user_id == User.id)
+        .join(Role, Role.id == UserRole.role_id)
+        .order_by(User.username)
+    )).all()
+    result: list[dict[str, object]] = []
+    for account, role in rows:
+        grants = (await session.scalars(select(ScopeGrant).where(ScopeGrant.user_id == account.id))).all()
+        scope_names: list[str] = []
+        for grant in grants:
+            if grant.site_id:
+                site = await session.get(Site, grant.site_id)
+                scope_names.append(f"Площадка: {site.name}" if site else "Площадка удалена")
+            elif grant.segment_id:
+                segment = await session.get(NetworkSegment, grant.segment_id)
+                scope_names.append(f"Сегмент: {segment.name}" if segment else "Сегмент удалён")
+        result.append({
+            "id": str(account.id),
+            "username": account.username,
+            "display_name": account.display_name,
+            "role_code": role.code,
+            "role_name": role.name,
+            "is_active": account.is_active,
+            "scope": ", ".join(scope_names) if scope_names else "Все объекты" if role.code == "admin" else "Область не назначена",
+        })
+    return result
+
+
+@router.post("/users", status_code=201)
+async def create_user(data: UserCreate, user: CurrentUser, session: SessionDep) -> dict[str, str]:
+    require_admin(user)
+    if await session.scalar(select(User.id).where(User.username == data.username)):
+        raise HTTPException(status_code=409, detail="username already exists")
+    role = await session.scalar(select(Role).where(Role.code == data.role_code))
+    if role is None:
+        raise HTTPException(status_code=400, detail="role is unavailable")
+
+    scope_target: Site | NetworkSegment | None = None
+    if data.role_code == "admin":
+        if data.scope_type != "global" or data.scope_id is not None:
+            raise HTTPException(status_code=422, detail="administrator accounts use global scope")
+    elif data.scope_type == "global" or data.scope_id is None:
+        raise HTTPException(status_code=422, detail="select a site or network segment for this role")
+    elif data.scope_type == "site":
+        scope_target = await session.get(Site, data.scope_id)
+        if scope_target is None:
+            raise HTTPException(status_code=404, detail="site not found")
+    else:
+        scope_target = await session.get(NetworkSegment, data.scope_id)
+        if scope_target is None:
+            raise HTTPException(status_code=404, detail="network segment not found")
+
+    account = User(
+        username=data.username,
+        display_name=data.display_name.strip(),
+        password_hash=await run_in_threadpool(hash_password, data.password),
+    )
+    session.add(account)
+    await session.flush()
+    session.add(UserRole(user_id=account.id, role_id=role.id))
+    if data.scope_type == "site" and scope_target is not None:
+        session.add(ScopeGrant(user_id=account.id, site_id=scope_target.id))
+    elif data.scope_type == "segment" and scope_target is not None:
+        session.add(ScopeGrant(user_id=account.id, segment_id=scope_target.id))
+    await session.commit()
+    return {"id": str(account.id), "username": account.username, "role_code": role.code}
