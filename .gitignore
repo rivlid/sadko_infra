@@ -1,0 +1,22 @@
+# Local integration settings and credentials
+.element
+.env
+.env.*
+!.env.example
+secrets/
+
+# Python/runtime artifacts
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Frontend/build artifacts
+node_modules/
+dist/
+build/
+
+# Local data and logs
+data/
+logs/
+*.log
