@@ -1,6 +1,6 @@
 const byId = (id) => document.getElementById(id);
 const page = document.body.dataset.page;
-const state = { user: null, assets: [], segments: [], sites: [], users: [] };
+const state = { user: null, assets: [], segments: [], sites: [], users: [], pendingDelete: null };
 
 const labels = {
   server: "Сервер", vm: "Виртуальная машина", network_device: "Сетевое устройство",
@@ -134,7 +134,7 @@ function renderAssets() {
     [asset.name, asset.hostname, asset.primary_ip, labels[asset.kind]].some((value) => String(value || "").toLocaleLowerCase("ru").includes(filter)),
   );
   byId("asset-rows").innerHTML = rows.length
-    ? rows.map((asset) => `<tr><td>${escapeHtml(asset.name)}</td><td>${escapeHtml(labels[asset.kind] || asset.kind)}</td><td>${escapeHtml(asset.primary_ip || "—")}</td><td><span class="status status-${escapeHtml(asset.status)}">${escapeHtml(labels[asset.status] || asset.status)}</span></td><td>${escapeHtml(labels[asset.criticality] || asset.criticality)}</td><td><span class="pill ${asset.is_production ? "pill-production" : ""}">${asset.is_production ? "Продуктив" : "Обычный"}</span></td>${state.user.roles.includes("admin") ? `<td><button class="row-action" data-edit="asset" data-id="${escapeHtml(asset.id)}">Изменить</button> <button class="row-action danger" data-delete="asset" data-id="${escapeHtml(asset.id)}">Удалить</button></td>` : ""}</tr>`).join("")
+    ? rows.map((asset) => `<tr><td>${escapeHtml(asset.name)}</td><td>${escapeHtml(labels[asset.kind] || asset.kind)}</td><td>${escapeHtml(asset.primary_ip || "—")}</td><td><span class="status status-${escapeHtml(asset.status)}">${escapeHtml(labels[asset.status] || asset.status)}</span></td><td>${escapeHtml(labels[asset.criticality] || asset.criticality)}</td><td><span class="pill ${asset.is_production ? "pill-production" : ""}">${asset.is_production ? "Продуктив" : "Обычный"}</span></td>${state.user.roles.includes("admin") ? `<td>${actionMarkup("asset", asset.id)}</td>` : ""}</tr>`).join("")
     : `<tr><td colspan="${state.user.roles.includes("admin") ? 7 : 6}" class="empty">Объекты не найдены.</td></tr>`;
 }
 
@@ -142,15 +142,49 @@ function renderSegments() {
   byId("segment-rows").innerHTML = state.segments.length
     ? state.segments.map((segment) => {
       const site = state.sites.find((row) => row.id === segment.site_id);
-      return `<tr><td>${escapeHtml(segment.name)}</td><td>${escapeHtml(segment.cidr)}</td><td>${segment.vlan_id ? escapeHtml(segment.vlan_id) : "—"}</td><td>${escapeHtml(site?.name || "—")}</td><td><span class="pill">${escapeHtml(labels[segment.verification_status] || segment.verification_status)}</span></td>${state.user.roles.includes("admin") ? `<td><button class="row-action" data-edit="segment" data-id="${escapeHtml(segment.id)}">Изменить</button> <button class="row-action danger" data-delete="segment" data-id="${escapeHtml(segment.id)}">Удалить</button></td>` : ""}</tr>`;
+      return `<tr><td>${escapeHtml(segment.name)}</td><td>${escapeHtml(segment.cidr)}</td><td>${segment.vlan_id ? escapeHtml(segment.vlan_id) : "—"}</td><td>${escapeHtml(site?.name || "—")}</td><td><span class="pill">${escapeHtml(labels[segment.verification_status] || segment.verification_status)}</span></td>${state.user.roles.includes("admin") ? `<td>${actionMarkup("segment", segment.id)}</td>` : ""}</tr>`;
     }).join("")
     : `<tr><td colspan="${state.user.roles.includes("admin") ? 6 : 5}" class="empty">Нет доступных сетевых сегментов.</td></tr>`;
 }
 
 function renderSites() {
   byId("site-rows").innerHTML = state.sites.length
-    ? state.sites.map((site) => `<tr><td>${escapeHtml(site.name)}</td><td>${escapeHtml(site.code)}</td>${state.user.roles.includes("admin") ? `<td><button class="row-action" data-edit="site" data-id="${escapeHtml(site.id)}">Изменить</button> <button class="row-action danger" data-delete="site" data-id="${escapeHtml(site.id)}">Удалить</button></td>` : ""}</tr>`).join("")
-    : '<tr><td colspan="2" class="empty">Нет доступных площадок.</td></tr>';
+    ? state.sites.map((site) => `<tr><td>${escapeHtml(site.name)}</td><td>${escapeHtml(site.code)}</td>${state.user.roles.includes("admin") ? `<td>${actionMarkup("site", site.id)}</td>` : ""}</tr>`).join("")
+    : `<tr><td colspan="${state.user.roles.includes("admin") ? 3 : 2}" class="empty">Нет доступных площадок.</td></tr>`;
+}
+
+function actionMarkup(kind, id) {
+  if (state.pendingDelete === `${kind}:${id}`) {
+    return `<span class="delete-confirm">Удалить запись?</span><button class="row-action danger" data-confirm-delete="${kind}" data-id="${escapeHtml(id)}">Подтвердить</button><button class="row-action" data-cancel-delete="1">Отмена</button>`;
+  }
+  return `<button class="row-action edit-action" data-edit="${kind}" data-id="${escapeHtml(id)}">Изменить</button><button class="row-action danger" data-delete="${kind}" data-id="${escapeHtml(id)}">Удалить</button>`;
+}
+
+function closeEditor() {
+  byId("inline-editor")?.remove();
+}
+
+function openEditor(kind, row) {
+  closeEditor();
+  state.pendingDelete = null;
+  const editor = document.createElement("form");
+  editor.id = "inline-editor";
+  editor.className = "panel inline-editor";
+  editor.dataset.kind = kind;
+  editor.dataset.id = row.id;
+  const field = (label, name, value, options = {}) => `<label>${label}<input name="${name}" value="${escapeHtml(value ?? "")}" ${options.required ? "required" : ""} ${options.type ? `type="${options.type}"` : ""} ${options.min !== undefined ? `min="${options.min}"` : ""} ${options.max ? `maxlength="${options.max}"` : ""} placeholder="${options.placeholder || ""}" /></label>`;
+  const select = (label, name, options, value) => `<label>${label}<select name="${name}">${options.map(([optionValue, text]) => `<option value="${escapeHtml(optionValue)}" ${String(value ?? "") === String(optionValue) ? "selected" : ""}>${escapeHtml(text)}</option>`).join("")}</select></label>`;
+  let fields = "";
+  if (kind === "site") {
+    fields = field("Название", "name", row.name, { required: true, max: 160 }) + field("Код", "code", row.code, { required: true, max: 64 }) + field("Описание", "description", row.description, { max: 500 });
+  } else if (kind === "segment") {
+    fields = field("Название", "name", row.name, { required: true, max: 160 }) + field("CIDR", "cidr", row.cidr, { required: true, max: 49 }) + field("VLAN ID", "vlan_id", row.vlan_id, { type: "number", min: 1, max: 4094 }) + select("Площадка", "site_id", [["", "Без площадки"], ...state.sites.map((site) => [site.id, site.name])], row.site_id) + field("Назначение", "purpose", row.purpose, { max: 240 }) + field("Шлюз", "gateway", row.gateway, { max: 45 });
+  } else {
+    fields = field("Название", "name", row.name, { required: true, max: 180 }) + field("Имя узла", "hostname", row.hostname, { max: 253 }) + field("IP-адрес", "primary_ip", row.primary_ip, { max: 45 }) + select("Критичность", "criticality", [["low", "Низкая"], ["medium", "Средняя"], ["high", "Высокая"], ["critical", "Критическая"]], row.criticality) + `<label class="check-label"><input name="is_production" type="checkbox" ${row.is_production ? "checked" : ""} /> Продуктивный объект</label>` + field("Описание", "description", row.description, { max: 500 });
+  }
+  editor.innerHTML = `<div class="inline-editor-heading"><div><p class="eyebrow">РЕДАКТИРОВАНИЕ</p><h2>${kind === "site" ? "Площадка" : kind === "segment" ? "Сетевой сегмент" : "Объект"}</h2></div><button type="button" class="row-action" data-editor-cancel>Закрыть</button></div><div class="inline-editor-fields">${fields}</div><div class="inline-editor-actions"><button class="button button-primary" type="submit">Сохранить</button><button type="button" class="button button-secondary" data-editor-cancel>Отмена</button></div>`;
+  byId("page-content").insertBefore(editor, document.querySelector(".table-panel"));
+  editor.querySelector("input")?.focus();
 }
 
 function renderUsers() {
@@ -292,40 +326,69 @@ byId("pve-sync")?.addEventListener("click", async () => {
 });
 
 document.addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-delete], [data-edit]");
-  if (!button) return;
-  const kind = button.dataset.delete || button.dataset.edit;
-  const id = button.dataset.id;
+  const control = event.target.closest("[data-delete], [data-edit], [data-confirm-delete], [data-cancel-delete], [data-editor-cancel]");
+  if (!control) return;
+  if (control.hasAttribute("data-editor-cancel")) {
+    closeEditor();
+    return;
+  }
+  if (control.hasAttribute("data-cancel-delete")) {
+    state.pendingDelete = null;
+    if (page === "catalog") renderAssets();
+    else if (page === "networks") renderSegments();
+    else renderSites();
+    return;
+  }
+  const kind = control.dataset.delete || control.dataset.edit || control.dataset.confirmDelete;
+  const id = control.dataset.id;
   const base = { asset: "/api/catalog/assets", segment: "/api/catalog/segments", site: "/api/catalog/sites" }[kind];
-  if (button.dataset.delete) {
-    if (!window.confirm("Удалить запись? Это действие нельзя отменить.")) return;
+  if (control.hasAttribute("data-delete")) {
+    state.pendingDelete = `${kind}:${id}`;
+    if (page === "catalog") renderAssets();
+    else if (page === "networks") renderSegments();
+    else renderSites();
+    return;
+  }
+  if (control.hasAttribute("data-confirm-delete")) {
+    control.disabled = true;
     try {
-      await api(`${base}/${id}`, { method: "DELETE" });
+      await api(`${base}/${encodeURIComponent(id)}`, { method: "DELETE" });
+      state.pendingDelete = null;
       await loadPageData();
-    } catch (error) { setMessage(error.message); }
+      setMessage("Запись удалена.");
+    } catch (error) {
+      control.disabled = false;
+      setMessage(error.message);
+    }
     return;
   }
   const row = ({ asset: state.assets, segment: state.segments, site: state.sites }[kind]).find((item) => item.id === id);
-  if (!row) return;
-  const name = window.prompt("Название:", row.name);
-  if (name === null || !name.trim()) return;
-  let payload;
-  if (kind === "site") {
-    const code = window.prompt("Код площадки:", row.code);
-    if (code === null) return;
-    payload = { name: name.trim(), code: code.trim(), description: row.description || null };
-  } else if (kind === "segment") {
-    const cidr = window.prompt("CIDR:", row.cidr);
-    if (cidr === null) return;
-    payload = { name: name.trim(), cidr: cidr.trim(), vlan_id: row.vlan_id, site_id: row.site_id, purpose: row.purpose || null, gateway: row.gateway || null };
-  } else {
-    const isProduction = window.confirm("Сделать объект продуктивным? Нажмите «Отмена», чтобы снять признак.");
-    payload = { name: name.trim(), hostname: row.hostname, primary_ip: row.primary_ip, description: row.description, is_production: isProduction, criticality: row.criticality };
-  }
+  if (row) openEditor(kind, row);
+});
+
+document.addEventListener("submit", async (event) => {
+  const form = event.target.closest("#inline-editor");
+  if (!form) return;
+  event.preventDefault();
+  const kind = form.dataset.kind;
+  const id = form.dataset.id;
+  const base = { asset: "/api/catalog/assets", segment: "/api/catalog/segments", site: "/api/catalog/sites" }[kind];
+  const data = Object.fromEntries(new FormData(form).entries());
+  let payload = data;
+  if (kind === "site") payload = { ...data, description: data.description || null };
+  if (kind === "segment") payload = { ...data, vlan_id: data.vlan_id ? Number(data.vlan_id) : null, site_id: data.site_id || null, purpose: data.purpose || null, gateway: data.gateway || null };
+  if (kind === "asset") payload = { ...data, hostname: data.hostname || null, primary_ip: data.primary_ip || null, description: data.description || null, is_production: form.elements.is_production.checked, criticality: data.criticality };
+  const button = form.querySelector("button[type=submit]");
+  button.disabled = true;
   try {
-    await api(`${base}/${id}`, { method: "PUT", body: JSON.stringify(payload) });
+    await api(`${base}/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(payload) });
+    closeEditor();
     await loadPageData();
-  } catch (error) { setMessage(error.message); }
+    setMessage("Изменения сохранены.");
+  } catch (error) {
+    setMessage(error.message);
+    button.disabled = false;
+  }
 });
 
 api("/api/auth/me").then(showApp).catch(() => showLogin());
