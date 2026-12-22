@@ -24,7 +24,7 @@ The API is bound to localhost by default. PostgreSQL is not published to the hos
 6. Allow inbound TCP/8000 in the VM/network firewall only from the required client subnet(s). For the pilot, use `192.168.9.0/24` if those are the intended clients.
 7. Run `docker compose up --build -d`.
 8. Create the first administrator interactively: `docker compose exec api python -m backend.app.cli create-admin`.
-9. Open `http://<IP-ВМ>:8000/` for the catalog. API docs are at `/docs`; readiness is at `/health/ready`.
+9. Open `http://<IP-ВМ>:8000/` for the overview. Separate sections are `/catalog.html`, `/networks.html`, `/sites.html`, and `/users.html`. API docs are at `/docs`; readiness is at `/health/ready`.
 
 The catalog and admin actions require a local account. Only the pilot subnet should be allowed while using HTTP; use HTTPS before broadening access.
 
