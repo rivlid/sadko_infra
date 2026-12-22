@@ -96,6 +96,23 @@ class AssetScopeUpdate(BaseModel):
     criticality: Literal["low", "medium", "high", "critical"] | None = None
 
 
+class SiteUpdate(SiteCreate):
+    pass
+
+
+class SegmentUpdate(SegmentCreate):
+    pass
+
+
+class AssetUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=180)
+    hostname: str | None = Field(default=None, max_length=253)
+    primary_ip: str | None = Field(default=None, max_length=45)
+    description: str | None = None
+    is_production: bool = False
+    criticality: Literal["low", "medium", "high", "critical"] = "medium"
+
+
 def require_admin(user: UserSummary) -> None:
     if "admin" not in user.roles:
         raise HTTPException(status_code=403, detail="administrator role required")
@@ -205,6 +222,30 @@ async def create_site(data: SiteCreate, user: CurrentUser, session: SessionDep) 
     return {"id": str(row.id), "name": row.name, "code": row.code}
 
 
+@router.put("/sites/{site_id}")
+async def update_site(site_id: UUID, data: SiteUpdate, user: CurrentUser, session: SessionDep) -> dict[str, str]:
+    require_admin(user)
+    row = await session.get(Site, site_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="site not found")
+    duplicate = await session.scalar(select(Site.id).where(Site.code == data.code, Site.id != site_id))
+    if duplicate:
+        raise HTTPException(status_code=409, detail="site code already exists")
+    row.name, row.code, row.description = data.name.strip(), data.code, data.description
+    await session.commit()
+    return {"id": str(row.id), "name": row.name, "code": row.code}
+
+
+@router.delete("/sites/{site_id}", status_code=204)
+async def delete_site(site_id: UUID, user: CurrentUser, session: SessionDep) -> None:
+    require_admin(user)
+    row = await session.get(Site, site_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="site not found")
+    await session.delete(row)
+    await session.commit()
+
+
 @router.post("/segments", status_code=201)
 async def create_segment(data: SegmentCreate, user: CurrentUser, session: SessionDep) -> dict[str, object]:
     require_admin(user)
@@ -223,6 +264,32 @@ async def create_segment(data: SegmentCreate, user: CurrentUser, session: Sessio
     session.add(row)
     await session.commit()
     return {"id": str(row.id), "name": row.name, "cidr": row.cidr, "verification_status": row.verification_status}
+
+
+@router.put("/segments/{segment_id}")
+async def update_segment(segment_id: UUID, data: SegmentUpdate, user: CurrentUser, session: SessionDep) -> dict[str, str]:
+    require_admin(user)
+    row = await session.get(NetworkSegment, segment_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="network segment not found")
+    if data.site_id and await session.get(Site, data.site_id) is None:
+        raise HTTPException(status_code=404, detail="site not found")
+    row.name, row.cidr, row.vlan_id = data.name.strip(), data.cidr, data.vlan_id
+    row.site_id, row.purpose, row.gateway = data.site_id, data.purpose, data.gateway
+    await session.commit()
+    return {"id": str(row.id), "name": row.name, "cidr": row.cidr}
+
+
+@router.delete("/segments/{segment_id}", status_code=204)
+async def delete_segment(segment_id: UUID, user: CurrentUser, session: SessionDep) -> None:
+    require_admin(user)
+    row = await session.get(NetworkSegment, segment_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="network segment not found")
+    if await session.scalar(select(NetworkInterface.id).where(NetworkInterface.segment_id == segment_id)):
+        raise HTTPException(status_code=409, detail="remove or move linked assets before deleting this segment")
+    await session.delete(row)
+    await session.commit()
 
 
 @router.post("/assets", status_code=201)
@@ -249,6 +316,29 @@ async def create_asset(data: AssetCreate, user: CurrentUser, session: SessionDep
         session.add(NetworkInterface(asset_id=row.id, segment_id=segment.id, ip_address=data.primary_ip))
     await session.commit()
     return {"id": str(row.id), "name": row.name}
+
+
+@router.put("/assets/{asset_id}")
+async def update_asset(asset_id: UUID, data: AssetUpdate, user: CurrentUser, session: SessionDep) -> dict[str, str]:
+    require_admin(user)
+    row = await session.get(InfrastructureAsset, asset_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="asset not found")
+    row.name = data.name.strip()
+    row.hostname, row.primary_ip = data.hostname, data.primary_ip
+    row.description, row.is_production, row.criticality = data.description, data.is_production, data.criticality
+    await session.commit()
+    return {"id": str(row.id), "name": row.name}
+
+
+@router.delete("/assets/{asset_id}", status_code=204)
+async def delete_asset(asset_id: UUID, user: CurrentUser, session: SessionDep) -> None:
+    require_admin(user)
+    row = await session.get(InfrastructureAsset, asset_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="asset not found")
+    await session.delete(row)
+    await session.commit()
 
 
 @router.patch("/assets/{asset_id}/scope")
