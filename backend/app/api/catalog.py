@@ -61,7 +61,7 @@ class SegmentCreate(BaseModel):
 
 class AssetCreate(BaseModel):
     name: str = Field(min_length=1, max_length=180)
-    kind: Literal["server", "vm", "network_device", "storage", "gateway", "service", "other"]
+    kind: Literal["server", "vm", "container", "network_device", "storage", "gateway", "service", "other"]
     hostname: str | None = Field(default=None, max_length=253)
     primary_ip: str | None = Field(default=None, max_length=45)
     site_id: UUID | None = None
@@ -69,6 +69,8 @@ class AssetCreate(BaseModel):
     description: str | None = None
     is_production: bool = False
     criticality: Literal["low", "medium", "high", "critical"] = "medium"
+    parent_id: UUID | None = None
+    proxmox_vmid: int | None = Field(default=None, ge=1, le=999999999)
 
     @field_validator("primary_ip")
     @classmethod
@@ -111,6 +113,8 @@ class AssetUpdate(BaseModel):
     description: str | None = None
     is_production: bool = False
     criticality: Literal["low", "medium", "high", "critical"] = "medium"
+    parent_id: UUID | None = None
+    proxmox_vmid: int | None = Field(default=None, ge=1, le=999999999)
 
 
 def require_admin(user: UserSummary) -> None:
@@ -155,6 +159,12 @@ async def list_assets(user: CurrentUser, session: SessionDep) -> list[dict[str, 
         )
 
     assets = (await session.scalars(query)).all()
+    parent_ids = {asset.parent_id for asset in assets if asset.parent_id}
+    parent_names = {}
+    if parent_ids:
+        parent_names = {str(row.id): row.name for row in (await session.scalars(
+            select(InfrastructureAsset).where(InfrastructureAsset.id.in_(parent_ids))
+        )).all()}
     return [
         {
             "id": str(asset.id),
@@ -167,6 +177,10 @@ async def list_assets(user: CurrentUser, session: SessionDep) -> list[dict[str, 
             "is_production": asset.is_production,
             "site_id": str(asset.site_id) if asset.site_id else None,
             "description": asset.description,
+            "parent_id": str(asset.parent_id) if asset.parent_id else None,
+            "parent_name": parent_names.get(str(asset.parent_id)) if asset.parent_id else None,
+            "proxmox_vmid": asset.proxmox_vmid,
+            "external_source": asset.external_source,
         }
         for asset in assets
     ]
@@ -300,6 +314,8 @@ async def create_asset(data: AssetCreate, user: CurrentUser, session: SessionDep
     segment = await session.get(NetworkSegment, data.segment_id) if data.segment_id else None
     if data.segment_id and segment is None:
         raise HTTPException(status_code=404, detail="segment not found")
+    parent = await validate_proxmox_parent(session, data.parent_id, data.proxmox_vmid, data.kind)
+    duplicate_vmid = await has_duplicate_proxmox_vmid(session, data.proxmox_vmid)
     row = InfrastructureAsset(
         name=data.name.strip(),
         kind=data.kind,
@@ -309,13 +325,23 @@ async def create_asset(data: AssetCreate, user: CurrentUser, session: SessionDep
         description=data.description,
         is_production=data.is_production,
         criticality=data.criticality,
+        parent_id=parent.id if parent else None,
+        proxmox_vmid=data.proxmox_vmid,
+        external_source="proxmox" if data.proxmox_vmid is not None else None,
+        external_id=f"guest/{'lxc' if data.kind == 'container' else 'qemu'}/{parent.name}/{data.proxmox_vmid}" if parent and data.proxmox_vmid is not None and not duplicate_vmid else None,
     )
     session.add(row)
     await session.flush()
+    if duplicate_vmid and parent and data.proxmox_vmid is not None:
+        row.external_id = f"manual/{parent.name}/{data.proxmox_vmid}/{row.id}"
     if segment:
         session.add(NetworkInterface(asset_id=row.id, segment_id=segment.id, ip_address=data.primary_ip))
     await session.commit()
-    return {"id": str(row.id), "name": row.name}
+    return {
+        "id": str(row.id),
+        "name": row.name,
+        "warning": f"Дублирующий ID виртуальной машины Proxmox: {data.proxmox_vmid}" if duplicate_vmid else "",
+    }
 
 
 @router.put("/assets/{asset_id}")
@@ -324,11 +350,49 @@ async def update_asset(asset_id: UUID, data: AssetUpdate, user: CurrentUser, ses
     row = await session.get(InfrastructureAsset, asset_id)
     if row is None:
         raise HTTPException(status_code=404, detail="asset not found")
+    parent = await validate_proxmox_parent(session, data.parent_id, data.proxmox_vmid, row.kind)
+    duplicate_vmid = await has_duplicate_proxmox_vmid(session, data.proxmox_vmid, excluding=asset_id)
     row.name = data.name.strip()
     row.hostname, row.primary_ip = data.hostname, data.primary_ip
     row.description, row.is_production, row.criticality = data.description, data.is_production, data.criticality
+    row.parent_id, row.proxmox_vmid = parent.id if parent else None, data.proxmox_vmid
+    if data.proxmox_vmid is None and not (row.kind == "server" and row.external_source == "proxmox"):
+        row.external_source, row.external_id = None, None
+    elif data.proxmox_vmid is not None:
+        row.external_source = "proxmox"
+        row.external_id = (
+            f"duplicate/{parent.name}/{data.proxmox_vmid}/{asset_id}" if duplicate_vmid
+            else f"guest/{'lxc' if row.kind == 'container' else 'qemu'}/{parent.name}/{data.proxmox_vmid}"
+        )
     await session.commit()
-    return {"id": str(row.id), "name": row.name}
+    return {
+        "id": str(row.id),
+        "name": row.name,
+        "warning": f"Дублирующий ID виртуальной машины Proxmox: {data.proxmox_vmid}" if duplicate_vmid else "",
+    }
+
+
+async def validate_proxmox_parent(session: AsyncSession, parent_id: UUID | None, vmid: int | None, kind: str) -> InfrastructureAsset | None:
+    is_guest = kind in {"vm", "container"}
+    if not is_guest and vmid is None and parent_id is None:
+        return None
+    if not is_guest:
+        raise HTTPException(status_code=422, detail="ID гипервизора можно указать только для ВМ или контейнера")
+    if vmid is None or parent_id is None:
+        raise HTTPException(status_code=422, detail="Укажите ID Proxmox и гипервизор для ВМ или контейнера")
+    parent = await session.get(InfrastructureAsset, parent_id)
+    if parent is None or parent.kind != "server" or parent.external_source != "proxmox":
+        raise HTTPException(status_code=422, detail="Выберите узел Proxmox в качестве гипервизора")
+    return parent
+
+
+async def has_duplicate_proxmox_vmid(session: AsyncSession, vmid: int | None, excluding: UUID | None = None) -> bool:
+    if vmid is None:
+        return False
+    query = select(InfrastructureAsset).where(InfrastructureAsset.proxmox_vmid == vmid)
+    if excluding is not None:
+        query = query.where(InfrastructureAsset.id != excluding)
+    return await session.scalar(query) is not None
 
 
 @router.delete("/assets/{asset_id}", status_code=204)

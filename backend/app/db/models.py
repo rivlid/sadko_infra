@@ -106,7 +106,7 @@ class InfrastructureAsset(TimestampMixin, Base):
     __tablename__ = "infrastructure_assets"
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('server', 'vm', 'network_device', 'storage', 'gateway', 'service', 'other')",
+            "kind IN ('server', 'vm', 'container', 'network_device', 'storage', 'gateway', 'service', 'other')",
             name="kind_allowed",
         ),
         CheckConstraint(
@@ -133,6 +133,7 @@ class InfrastructureAsset(TimestampMixin, Base):
     description: Mapped[str | None] = mapped_column(Text)
     external_source: Mapped[str | None] = mapped_column(String(64))
     external_id: Mapped[str | None] = mapped_column(String(180))
+    proxmox_vmid: Mapped[int | None] = mapped_column(Integer)
 
     site: Mapped[Site | None] = relationship(back_populates="assets")
     location: Mapped[Location | None] = relationship(back_populates="assets")

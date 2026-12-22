@@ -3,7 +3,7 @@ const page = document.body.dataset.page;
 const state = { user: null, assets: [], segments: [], sites: [], users: [], pendingDelete: null };
 
 const labels = {
-  server: "Сервер", vm: "Виртуальная машина", network_device: "Сетевое устройство",
+  server: "Сервер", vm: "Виртуальная машина", container: "Контейнер LXC", network_device: "Сетевое устройство",
   storage: "Хранилище", gateway: "Шлюз", service: "Сервис", other: "Другое",
   unknown: "Нет данных", online: "На связи", offline: "Недоступен", stale: "Устарел",
   maintenance: "Обслуживание", error: "Ошибка", low: "Низкая", medium: "Средняя",
@@ -71,6 +71,7 @@ async function loadPageData() {
         api("/api/catalog/assets"), api("/api/catalog/segments"),
       ]);
       renderAssets();
+      fillSelect("asset-form", "parent_id", state.assets.filter((row) => row.external_source === "proxmox" && row.kind === "server"), "Выберите узел Proxmox", (row) => row.name);
       fillSelect("asset-form", "segment_id", state.segments, "Не назначен", (row) => `${row.name} · ${row.cidr}`);
       fillSelect("asset-scope-form", "asset_id", state.assets, "Выберите объект", (row) => `${row.name}${row.primary_ip ? ` · ${row.primary_ip}` : ""}`);
       fillSelect("asset-scope-form", "segment_id", state.segments, "Выберите сегмент", (row) => `${row.name} · ${row.cidr}`);
@@ -134,8 +135,8 @@ function renderAssets() {
     [asset.name, asset.hostname, asset.primary_ip, labels[asset.kind]].some((value) => String(value || "").toLocaleLowerCase("ru").includes(filter)),
   );
   byId("asset-rows").innerHTML = rows.length
-    ? rows.map((asset) => `<tr><td>${escapeHtml(asset.name)}</td><td>${escapeHtml(labels[asset.kind] || asset.kind)}</td><td>${escapeHtml(asset.primary_ip || "—")}</td><td><span class="status status-${escapeHtml(asset.status)}">${escapeHtml(labels[asset.status] || asset.status)}</span></td><td>${escapeHtml(labels[asset.criticality] || asset.criticality)}</td><td><span class="pill ${asset.is_production ? "pill-production" : ""}">${asset.is_production ? "Продуктив" : "Обычный"}</span></td>${state.user.roles.includes("admin") ? `<td>${actionMarkup("asset", asset.id)}</td>` : ""}</tr>`).join("")
-    : `<tr><td colspan="${state.user.roles.includes("admin") ? 7 : 6}" class="empty">Объекты не найдены.</td></tr>`;
+    ? rows.map((asset) => `<tr><td>${escapeHtml(asset.name)}</td><td>${escapeHtml(labels[asset.kind] || asset.kind)}</td><td>${escapeHtml(asset.primary_ip || "—")}</td><td>${escapeHtml(asset.parent_name || "—")}</td><td>${asset.proxmox_vmid ?? "—"}</td><td><span class="status status-${escapeHtml(asset.status)}">${escapeHtml(labels[asset.status] || asset.status)}</span></td><td>${escapeHtml(labels[asset.criticality] || asset.criticality)}</td><td><span class="pill ${asset.is_production ? "pill-production" : ""}">${asset.is_production ? "Продуктив" : "Обычный"}</span></td>${state.user.roles.includes("admin") ? `<td>${actionMarkup("asset", asset.id)}</td>` : ""}</tr>`).join("")
+    : `<tr><td colspan="${state.user.roles.includes("admin") ? 9 : 8}" class="empty">Объекты не найдены.</td></tr>`;
 }
 
 function renderSegments() {
@@ -180,7 +181,7 @@ function openEditor(kind, row) {
   } else if (kind === "segment") {
     fields = field("Название", "name", row.name, { required: true, max: 160 }) + field("CIDR", "cidr", row.cidr, { required: true, max: 49 }) + field("VLAN ID", "vlan_id", row.vlan_id, { type: "number", min: 1, max: 4094 }) + select("Площадка", "site_id", [["", "Без площадки"], ...state.sites.map((site) => [site.id, site.name])], row.site_id) + field("Назначение", "purpose", row.purpose, { max: 240 }) + field("Шлюз", "gateway", row.gateway, { max: 45 });
   } else {
-    fields = field("Название", "name", row.name, { required: true, max: 180 }) + field("Имя узла", "hostname", row.hostname, { max: 253 }) + field("IP-адрес", "primary_ip", row.primary_ip, { max: 45 }) + select("Критичность", "criticality", [["low", "Низкая"], ["medium", "Средняя"], ["high", "Высокая"], ["critical", "Критическая"]], row.criticality) + `<label class="check-label"><input name="is_production" type="checkbox" ${row.is_production ? "checked" : ""} /> Продуктивный объект</label>` + field("Описание", "description", row.description, { max: 500 });
+    fields = field("Название", "name", row.name, { required: true, max: 180 }) + field("Имя узла", "hostname", row.hostname, { max: 253 }) + field("IP-адрес", "primary_ip", row.primary_ip, { max: 45 }) + field("ID Proxmox", "proxmox_vmid", row.proxmox_vmid, { type: "number", min: 1, max: 999999999 }) + select("Гипервизор", "parent_id", [["", "Без гипервизора"], ...state.assets.filter((asset) => asset.external_source === "proxmox" && asset.kind === "server").map((asset) => [asset.id, asset.name])], row.parent_id) + select("Критичность", "criticality", [["low", "Низкая"], ["medium", "Средняя"], ["high", "Высокая"], ["critical", "Критическая"]], row.criticality) + `<label class="check-label"><input name="is_production" type="checkbox" ${row.is_production ? "checked" : ""} /> Продуктивный объект</label>` + field("Описание", "description", row.description, { max: 500 });
   }
   editor.innerHTML = `<div class="inline-editor-heading"><div><p class="eyebrow">РЕДАКТИРОВАНИЕ</p><h2>${kind === "site" ? "Площадка" : kind === "segment" ? "Сетевой сегмент" : "Объект"}</h2></div><button type="button" class="row-action" data-editor-cancel>Закрыть</button></div><div class="inline-editor-fields">${fields}</div><div class="inline-editor-actions"><button class="button button-primary" type="submit">Сохранить</button><button type="button" class="button button-secondary" data-editor-cancel>Отмена</button></div>`;
   byId("page-content").insertBefore(editor, document.querySelector(".table-panel"));
@@ -223,10 +224,11 @@ async function submitJson(form, endpoint, transform = (data) => data) {
   button.disabled = true;
   try {
     const data = Object.fromEntries(new FormData(form).entries());
-    await api(endpoint, { method: "POST", body: JSON.stringify(transform(data)) });
+    const result = await api(endpoint, { method: "POST", body: JSON.stringify(transform(data)) });
     form.reset();
+    if (form.id === "asset-form") form.elements.kind.dispatchEvent(new Event("change"));
     await loadPageData();
-    setMessage("Сохранено.");
+    setMessage(result.warning || "Сохранено.");
   } catch (error) {
     setMessage(error.message);
   } finally {
@@ -274,8 +276,16 @@ byId("asset-form")?.addEventListener("submit", (event) => {
     segment_id: data.segment_id || null,
     primary_ip: data.primary_ip || null,
     hostname: data.hostname || null,
+    parent_id: data.parent_id || null,
+    proxmox_vmid: data.proxmox_vmid ? Number(data.proxmox_vmid) : null,
     is_production: event.currentTarget.elements.is_production.checked,
   }));
+byId("asset-form")?.elements.kind.addEventListener("change", (event) => {
+  const isGuest = ["vm", "container"].includes(event.currentTarget.value);
+  document.querySelectorAll("#asset-form .proxmox-guest-field").forEach((label) => label.classList.toggle("hidden", !isGuest));
+  byId("asset-form").elements.proxmox_vmid.required = isGuest;
+  byId("asset-form").elements.parent_id.required = isGuest;
+});
 });
 byId("asset-scope-form")?.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -317,7 +327,7 @@ byId("pve-sync")?.addEventListener("click", async () => {
   output.textContent = "Синхронизация…";
   try {
     const result = await api("/api/integrations/proxmox/sync", { method: "POST" });
-    output.textContent = `Готово: узлов ${result.nodes}, ВМ/контейнеров ${result.guests}; добавлено ${result.created}, обновлено ${result.updated}.`;
+    output.textContent = `Готово: узлов ${result.nodes}, ВМ/контейнеров ${result.guests}; добавлено ${result.created}, обновлено ${result.updated}.${result.warning ? ` Предупреждение: ${result.warning}` : ""}`;
   } catch (error) {
     output.textContent = error.message;
   } finally {
@@ -377,14 +387,14 @@ document.addEventListener("submit", async (event) => {
   let payload = data;
   if (kind === "site") payload = { ...data, description: data.description || null };
   if (kind === "segment") payload = { ...data, vlan_id: data.vlan_id ? Number(data.vlan_id) : null, site_id: data.site_id || null, purpose: data.purpose || null, gateway: data.gateway || null };
-  if (kind === "asset") payload = { ...data, hostname: data.hostname || null, primary_ip: data.primary_ip || null, description: data.description || null, is_production: form.elements.is_production.checked, criticality: data.criticality };
+  if (kind === "asset") payload = { ...data, hostname: data.hostname || null, primary_ip: data.primary_ip || null, description: data.description || null, parent_id: data.parent_id || null, proxmox_vmid: data.proxmox_vmid ? Number(data.proxmox_vmid) : null, is_production: form.elements.is_production.checked, criticality: data.criticality };
   const button = form.querySelector("button[type=submit]");
   button.disabled = true;
   try {
-    await api(`${base}/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(payload) });
+    const result = await api(`${base}/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(payload) });
     closeEditor();
     await loadPageData();
-    setMessage("Изменения сохранены.");
+    setMessage(result.warning || "Изменения сохранены.");
   } catch (error) {
     setMessage(error.message);
     button.disabled = false;

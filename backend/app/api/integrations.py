@@ -54,10 +54,33 @@ async def sync_proxmox(user: CurrentUser, session: SessionDep) -> dict[str, int 
     except ProxmoxError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
 
+    seen_vmids: set[int] = set()
+    duplicate_vmids: set[int] = set()
+    for item in guests:
+        vmid = item.get("vmid")
+        if isinstance(vmid, int):
+            if vmid in seen_vmids:
+                duplicate_vmids.add(vmid)
+            seen_vmids.add(vmid)
+    warnings = set(duplicate_vmids)
+
     existing_rows = (await session.scalars(
         select(InfrastructureAsset).where(InfrastructureAsset.external_source == "proxmox")
     )).all()
     existing = {row.external_id: row for row in existing_rows}
+    incoming_id_by_key = {
+        f"guest/{str(item.get('type') or 'vm').strip()}/{str(item.get('node') or '').strip()}/{item.get('vmid')}": item.get("vmid")
+        for item in guests if item.get("vmid") is not None
+    }
+    incoming_vmids = {value for value in incoming_id_by_key.values() if isinstance(value, int)}
+    if incoming_vmids:
+        stored_guests = (await session.scalars(
+            select(InfrastructureAsset).where(InfrastructureAsset.proxmox_vmid.in_(incoming_vmids))
+        )).all()
+        conflicts = sorted({row.proxmox_vmid for row in stored_guests if row.external_id != next(
+            (key for key, vmid in incoming_id_by_key.items() if vmid == row.proxmox_vmid), None
+        )})
+        warnings.update(value for value in conflicts if value is not None)
     node_assets: dict[str, InfrastructureAsset] = {}
     created = 0
     updated = 0
@@ -96,6 +119,7 @@ async def sync_proxmox(user: CurrentUser, session: SessionDep) -> dict[str, int 
             kind="server",
             status=status_from_proxmox(item.get("status")),
         )
+    await session.flush()
     for item in guests:
         node_name = str(item.get("node") or "").strip()
         vmid = item.get("vmid")
@@ -108,10 +132,16 @@ async def sync_proxmox(user: CurrentUser, session: SessionDep) -> dict[str, int 
         upsert(
             external_id,
             name=guest_name,
-            kind="vm",
+            kind="container" if resource_type == "lxc" else "vm",
             status=status_from_proxmox(item.get("status")),
             parent_id=parent.id if parent else None,
         )
+        guest_row = existing[external_id]
+        guest_row.proxmox_vmid = int(vmid)
 
     await session.commit()
-    return {"status": "completed", "nodes": len(node_assets), "guests": len(guests), "created": created, "updated": updated}
+    warning = ""
+    if warnings:
+        values = ", ".join(str(value) for value in sorted(warnings))
+        warning = f"Обнаружены дублирующие ID виртуальных машин Proxmox: {values}. Данные синхронизированы; проверьте ID и узлы."
+    return {"status": "completed", "nodes": len(node_assets), "guests": len(guests), "created": created, "updated": updated, "warning": warning}
