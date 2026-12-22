@@ -10,21 +10,27 @@ branch_labels = None
 depends_on = None
 
 
-def upgrade() -> None:
-    op.add_column("infrastructure_assets", sa.Column("proxmox_vmid", sa.Integer(), nullable=True))
-    op.drop_constraint(op.f("ck_infrastructure_assets_kind_allowed"), "infrastructure_assets", type_="check")
+def replace_kind_constraint(allowed: str) -> None:
+    table = "infrastructure_assets"
+    bind = op.get_bind()
+    for constraint in sa.inspect(bind).get_check_constraints(table):
+        sqltext = (constraint.get("sqltext") or "").lower().replace('"', "")
+        if "kind in" in sqltext and constraint.get("name"):
+            op.drop_constraint(constraint["name"], table, type_="check")
     op.create_check_constraint(
         op.f("ck_infrastructure_assets_kind_allowed"),
-        "infrastructure_assets",
-        "kind IN ('server', 'vm', 'container', 'network_device', 'storage', 'gateway', 'service', 'other')",
+        table,
+        f"kind IN ({allowed})",
+    )
+
+
+def upgrade() -> None:
+    op.add_column("infrastructure_assets", sa.Column("proxmox_vmid", sa.Integer(), nullable=True))
+    replace_kind_constraint(
+        "'server', 'vm', 'container', 'network_device', 'storage', 'gateway', 'service', 'other'"
     )
 
 
 def downgrade() -> None:
-    op.drop_constraint(op.f("ck_infrastructure_assets_kind_allowed"), "infrastructure_assets", type_="check")
-    op.create_check_constraint(
-        op.f("ck_infrastructure_assets_kind_allowed"),
-        "infrastructure_assets",
-        "kind IN ('server', 'vm', 'network_device', 'storage', 'gateway', 'service', 'other')",
-    )
+    replace_kind_constraint("'server', 'vm', 'network_device', 'storage', 'gateway', 'service', 'other'")
     op.drop_column("infrastructure_assets", "proxmox_vmid")
