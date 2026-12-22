@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Садко · Инфраструктура</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Садко Инфраструктура">
+          <span class="brand-mark">С</span>
+          <span><strong>Садко</strong><small>Инфраструктура</small></span>
+        </a>
+        <div id="user-bar" class="user-bar hidden">
+          <span id="user-name"></span>
+          <button id="logout" class="button button-quiet">Выйти</button>
+        </div>
+      </header>
+
+      <section id="login-view" class="login-layout">
+        <div class="intro">
+          <p class="eyebrow">ВНУТРЕННЯЯ СИСТЕМА</p>
+          <h1>Инфраструктура<br /><span>под контролем.</span></h1>
+          <p class="lede">Каталог устройств и сетевых сегментов компании в одном месте.</p>
+          <div class="login-note"><span class="dot dot-green"></span> Локальная авторизация</div>
+        </div>
+        <form id="login-form" class="panel login-card">
+          <div class="panel-heading">
+            <p class="eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО</p>
+            <h2>Вход в систему</h2>
+            <p class="muted">Введите учётные данные администратора.</p>
+          </div>
+          <label>Логин<input name="username" autocomplete="username" required /></label>
+          <label>Пароль<input name="password" type="password" autocomplete="current-password" required /></label>
+          <button class="button button-primary" type="submit">Войти <span aria-hidden="true">→</span></button>
+          <p id="login-error" class="error hidden" role="alert"></p>
+        </form>
+      </section>
+
+      <section id="catalog-view" class="catalog-view hidden">
+        <div class="page-heading">
+          <div>
+            <p class="eyebrow">ОБЗОР</p>
+            <h1>Каталог инфраструктуры</h1>
+            <p class="muted">Объекты и сетевые сегменты, доступные вашей учётной записи.</p>
+          </div>
+          <button id="refresh" class="button button-secondary">Обновить</button>
+        </div>
+
+        <div class="stats-row">
+          <article class="stat-card"><span>Объекты</span><strong id="asset-count">—</strong></article>
+          <article class="stat-card"><span>Сегменты сети</span><strong id="segment-count">—</strong></article>
+          <article class="stat-card"><span>На связи</span><strong id="online-count">—</strong></article>
+          <article class="stat-card"><span>Нет данных</span><strong id="unknown-count">—</strong></article>
+        </div>
+
+        <section id="admin-tools" class="admin-grid hidden">
+          <form id="site-form" class="panel compact-form">
+            <div class="panel-heading"><p class="eyebrow">АДМИНИСТРИРОВАНИЕ</p><h2>Добавить площадку</h2></div>
+            <label>Название<input name="name" required maxlength="160" placeholder="Например, Главный офис" /></label>
+            <label>Код<input name="code" required maxlength="64" placeholder="main-office" /></label>
+            <button class="button button-secondary" type="submit">Создать площадку</button>
+          </form>
+          <form id="segment-form" class="panel compact-form">
+            <div class="panel-heading"><p class="eyebrow">СЕТЬ</p><h2>Добавить сегмент</h2></div>
+            <label>Название<input name="name" required maxlength="160" placeholder="Пилотная сеть" /></label>
+            <label>CIDR<input name="cidr" required placeholder="192.168.9.0/24" /></label>
+            <label>VLAN ID<input name="vlan_id" type="number" min="1" max="4094" placeholder="Неизвестен" /></label>
+            <label>Площадка<select name="site_id"><option value="">Без площадки</option></select></label>
+            <button class="button button-secondary" type="submit">Создать сегмент</button>
+          </form>
+          <form id="asset-form" class="panel compact-form">
+            <div class="panel-heading"><p class="eyebrow">ИНВЕНТАРИЗАЦИЯ</p><h2>Добавить объект</h2></div>
+            <label>Название<input name="name" required maxlength="180" /></label>
+            <label>Тип<select name="kind"><option value="server">Сервер</option><option value="vm">Виртуальная машина</option><option value="network_device">Сетевое устройство</option><option value="storage">Хранилище</option><option value="gateway">Шлюз</option><option value="service">Сервис</option><option value="other">Другое</option></select></label>
+            <label>Имя узла<input name="hostname" maxlength="253" /></label>
+            <label>IP-адрес<input name="primary_ip" maxlength="45" /></label>
+            <label>Сегмент<select name="segment_id"><option value="">Не назначен</option></select></label>
+            <label class="check-label"><input name="is_production" type="checkbox" /> Продуктивный объект</label>
+            <button class="button button-primary" type="submit">Создать объект</button>
+          </form>
+        </section>
+
+        <section class="panel table-panel">
+          <div class="table-heading">
+            <div><p class="eyebrow">ИНВЕНТАРИЗАЦИЯ</p><h2>Объекты</h2></div>
+            <label class="search-label"><span>Поиск</span><input id="search" type="search" placeholder="Имя, узел, IP…" /></label>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Объект</th><th>Тип</th><th>IP</th><th>Статус</th><th>Критичность</th><th>Среда</th></tr></thead>
+              <tbody id="asset-rows"><tr><td colspan="6" class="empty">Войдите, чтобы загрузить каталог.</td></tr></tbody>
+            </table>
+          </div>
+          <div id="catalog-message" class="catalog-message"></div>
+        </section>
+
+        <section class="panel segment-panel">
+          <div class="panel-heading"><p class="eyebrow">СЕГМЕНТАЦИЯ</p><h2>Доступные сети</h2></div>
+          <div id="segments-list" class="segments-list"><p class="empty">Нет доступных сегментов.</p></div>
+        </section>
+      </section>
+      <footer><span>Sadko Infrastructure</span><span id="connection-status">Проверяем соединение…</span></footer>
+    </main>
+    <script src="/app.js" defer></script>
+  </body>
+</html>
